@@ -469,4 +469,6 @@ async function result(id, fin) {
   const w = await getInk(id); box.replaceChildren(...bad.map(i => { const el = itemView(x.qs[i], i, w?.[i], x.m, null); if (x.t?.[i]) el.querySelector('.a').append(h('b', {className: 'tag', style: 'margin-left:10px;font-size:13px'}, `やり直し ${x.t[i]}回`)); return el; }));
 }
 home();
+// 判定に使う形を、手があいている間に少しずつ用意しておく（最初の答え合わせを待たせない）
+{ let i = 0; const warm = () => { for (const t = performance.now(); i < ALL.length && performance.now() - t < 6;) poly(ALL[i++]); if (i < ALL.length) setTimeout(warm, 12); }; setTimeout(warm, 400); }
 })();
