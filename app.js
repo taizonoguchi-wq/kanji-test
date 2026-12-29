@@ -19,12 +19,14 @@ const ls = {
   del(k) { delete mem[k]; try { localStorage.removeItem('dk.' + k); } catch {} }
 };
 
-let Q, S = {}, G = {}, KANA = {};
+let Q, S = {}, G = {}, KANA = {}, INFO = {};
 try {
   const j = f => fetch(f).then(r => { if (!r.ok) throw 0; return r.json(); });
   let st; let kn; [Q, st, kn] = await Promise.all([j('questions.json'), j('strokes.json'), j('kana.json')]);
   for (const x of st) { S[x.c] = x.s; G[x.c] = x.g; }
   for (const x of kn) KANA[x.c] = x.s;
+  // 読み・部首・覚え方。読めなくてもテストはできる
+  try { for (const [c, ...x] of await j('info.json')) INFO[c] = x; } catch {}
 } catch { $('load').textContent = '問題を読みこめませんでした。電波をたしかめて、ページを開き直してください。'; return; }
 const byId = Object.fromEntries(Q.map(q => [q.id, q])), ALL = Object.keys(G);
 // 出題は 'r:問題id'（読み）か 'w:問題id'（書き）
@@ -201,12 +203,19 @@ async function play(svgs) {
   }
 }
 let anim = 0;
+// 漢字の説明：音読み・訓読み・部首（意味）・覚え方
+function about(c) {
+  const x = INFO[c]; if (!x) return null; const [on, kun, rad, name, mean, memo] = x;
+  const row = (t, v) => [h('dt', {}, t), h('dd', {}, v)];
+  return h('dl', {className: 'about'}, row('音読み', on || 'なし'), row('訓読み', kun || 'なし'), row('部首', [h('b', {className: 'k'}, rad), ` ${name}（${mean}）`]), row('覚え方', h('span', {className: 'k'}, memo)));
+}
 function showChar(c) {
   const v = modelSvg(c), a = stats().w[c] || [], n = S[c].length;
   const words = Q.filter(q => !q.r && q.a.includes(c)).map(q => `${q.a}（${q.y}）`);
   dlg.replaceChildren(h('div', {className: 'stackv'}, v,
     h('div', {className: 'row', style: 'justify-content:space-between'}, h('b', {}, `${c}　${n}画　${G[c]}年`), h('span', {className: 'tag s' + state(a)}, STATE[state(a)])),
     h('p', {className: 'k'}, [...new Set(words)].join('、')),
+    about(c),
     a.length ? h('p', {className: 'sub'}, 'これまで（右が新しい）　' + a.slice(-10).map(x => x.m ? '○' : '×').join(' ')) : null,
     h('div', {className: 'row'}, h('button', {id: 'replay', onclick: () => play([v])}, '筆順をもう一度見る'), h('button', {id: 'dclose', className: 'go', onclick: () => dlg.close()}, 'とじる'))));
   dlg.showModal(); play([v]);
@@ -257,7 +266,7 @@ function home() {
     h('div', {className: 'wrap home'}, h('section', {className: 'stackv'}, box, cal, h('p', {className: 'sub'}, '数字は、1回目の正解数です。青い日は、まちがい直しまで終わった日です。「直し」は、まちがい直しの回数です。'),
         list.some(([, x]) => x.graded) ? h('details', {}, h('summary', {}, '記録を消す'), list.filter(([, x]) => x.graded).slice(0, 20).map(([id, x]) => h('div', {className: 'hist'}, h('span', {}, `${when(x.at)}　${x.m.filter(right).length}/${x.qs.length}`), h('button', {onclick: () => ask('このテストの記録を消しますか。漢字の進みからも消えます。', '消す', () => { delete sess[id]; ls.del('ink.' + id); touch(id, 'del'); home(); })}, '消す')))) : null),
       h('section', {className: 'stackv'}, h('h2', {}, '書けた漢字'), bars, tabs, grid, h('p', {className: 'sub'}, '続けて2回書けたら「おぼえた」になります。まちがえた字は次の日から出し直します。字をさわると筆順が見られます。'))),
-    h('footer', {className: 'wrap sub', style: 'padding-bottom:30px'}, '見本の字形と筆順：', h('a', {href: 'https://kanjivg.tagaini.net/', style: 'color:inherit'}, 'KanjiVG'), '（© Ulrich Apel、', h('a', {href: 'https://creativecommons.org/licenses/by-sa/3.0/', style: 'color:inherit'}, 'CC BY-SA 3.0'), '）'));
+    h('footer', {className: 'wrap sub', style: 'padding-bottom:30px'}, '見本の字形と筆順：', h('a', {href: 'https://kanjivg.tagaini.net/', style: 'color:inherit'}, 'KanjiVG'), '（© Ulrich Apel、', h('a', {href: 'https://creativecommons.org/licenses/by-sa/3.0/', style: 'color:inherit'}, 'CC BY-SA 3.0'), '）。音訓と部首：', h('a', {href: 'https://github.com/mifunetoshiro/kanjium', style: 'color:inherit'}, 'Kanjium'), '／KANJIDIC（EDRDG、', h('a', {href: 'https://creativecommons.org/licenses/by-sa/4.0/', style: 'color:inherit'}, 'CC BY-SA 4.0'), '）'));
   status();
 }
 
@@ -362,10 +371,11 @@ function answer(k, w, m, on) {
     const r = checkRead(w, q);
     return [h('div', {className: 'ansr'}, h('div', {}, h('p', {className: 'sub'}, '正しい読み'), h('p', {className: 'k yomi2'}, q.y)),
       h('div', {}, h('p', {className: 'sub'}, 'あなたの答え'), r.blank ? h('p', {className: 'note w'}, '書いていない') : h('div', {className: 'kcells'}, w.map((c, i) => c.length ? inkSvg(c, r.bad.includes(i) ? c.map((_, n) => n) : []) : null))),
-      h('div', {className: 'fix'}, h('span', {className: 'sub'}, '読み取りちがいのときは直す'), ox(0, q.a)))];
+      h('div', {className: 'fix'}, h('span', {className: 'sub'}, '読み取りちがいのときは直す'), ox(0, q.a))),
+      h('div', {className: 'answ ab'}, [...new Set(q.a)].filter(c => INFO[c]).map(c => h('div', {className: 'ch2'}, h('button', {type: 'button', className: 'k big1', ariaLabel: c + 'の筆順を見る', onclick: () => showChar(c)}, c), about(c))))];
   }
   return [h('div', {className: 'answ'}, [...q.a].map((c, j) => { const r = check(w[j], c), v = modelSvg(c); v.classList.add('show');
-    return h('div', {className: 'ch2'}, h('div', {className: 'pair'}, inkSvg(w[j], r.bad), h('button', {type: 'button', ariaLabel: c + 'のくわしい説明', onclick: () => { anim++; showChar(c); }}, v)), h('div', {className: 'note' + (r.r === 'ok' ? '' : ' w')}, noteOf(r)), ox(j, c)); })),
+    return h('div', {className: 'ch2'}, h('div', {className: 'pair'}, inkSvg(w[j], r.bad), h('button', {type: 'button', ariaLabel: c + 'のくわしい説明', onclick: () => { anim++; showChar(c); }}, v)), h('div', {className: 'note' + (r.r === 'ok' ? '' : ' w')}, noteOf(r)), ox(j, c), about(c)); })),
     h('p', {className: 'sub', style: 'text-align:center'}, '左が書いた字、右が正解。判定がちがうときは、○×を直せます。')];
 }
 const noteOf = r => ({ok: '見本に近い', blank: '書いていない', shape: r.bad?.length ? '赤い線のところをたしかめよう' : '形をたしかめよう'})[r.r];
