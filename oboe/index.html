@@ -158,5 +158,5 @@ dialog.wide{width:min(94vw,680px);max-height:92vh}.dtop{display:grid;grid-templa
   if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { const t = setInterval(() => { if (!document.querySelector('.work, dialog[open]')) { clearInterval(t); location.reload(); } }, 500); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {}); }
 </script>
-<p class="wrap sub" id="ver" style="padding-bottom:24px">版：12/30 05:39</p>
+<p class="wrap sub" id="ver" style="padding-bottom:24px">版：12/30 05:49</p>
 </body></html>

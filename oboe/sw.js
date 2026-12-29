@@ -1,5 +1,5 @@
 // 全部のファイルを端末に置いて、ネットがなくても動くようにする
-const V = 'oboe-990824ccd0', FILES = ["app.js", "fonts/klee.woff2", "fonts/zen500.woff2", "fonts/zen700.woff2", "fonts/zen900.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "match.js", "pages.json", "strokes.json"];
+const V = 'oboe-3be17edf8e', FILES = ["app.js", "fonts/klee.woff2", "fonts/zen500.woff2", "fonts/zen700.woff2", "fonts/zen900.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "match.js", "pages.json", "strokes.json"];
 // 自分で開き直すしくみがなかった版。ここから上がるときだけ、こちらから開き直す
 const OLD = ['oboe-584faae9a6', 'oboe-877ba8321c'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(['./', ...FILES].map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting())));

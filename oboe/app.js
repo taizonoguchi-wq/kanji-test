@@ -119,8 +119,23 @@ function restart(u, dr) {
   const pg = unitPages(u).slice(0, cfg.n), run = () => start(null, pg);
   dr ? ask(`「${u}」の1枚目（${[...pg[0]].join('・')}）から始めます。いま、とちゅうの分に書いた字は消えます。`, '最初から始める', run) : run();
 }
-function redoDay(dr) {
-  ask(`「${dr.ps.map(p => [...p].join('・')).join('・')}」を、「おぼえる」からやり直します。とちゅうの分に書いた字は消えます。`, 'やり直す', () => start(null, dr.ps));
+const nameOf = ps => ps.filter(p => pageOf[p]).map(p => [...p].join('・')).join('・');
+// その日の分を最初から：同じ字を1字目からやり直す。終わった記録は残す
+// 終わった日の分は、その日に最初にした字から1日分。4字ずつ記録された前の版の日も、8字にそろえる
+const dayPages = day => { const ps = [...new Set(list().filter(([, x]) => x.day === day).flatMap(([, x]) => x.pg.map(g => g.p)))].filter(p => pageOf[p]); return [...ps, ...nextPages(99).filter(p => !ps.includes(p))].slice(0, cfg.n); };
+function redoDay(ps) {
+  const dr = draftOf(); ps = ps.filter(p => pageOf[p]);
+  ask(`「${nameOf(ps)}」を、1字目からやり直します。` + (dr ? 'とちゅうの分に書いた字は消えます。' : '') + '終わった分の記録は残ります。', '最初から始める', () => start(null, ps));
+}
+// その日の記録を消す：終わった記録も、とちゅうの分も消して、始める前にもどす
+const daySay = day => day === dayKey() ? '今日' : `${+day.slice(5, 7)}月${+day.slice(8)}日`;
+function eraseDay(day) {
+  const ids = Object.keys(days).filter(id => days[id].day === day), dr = draftOf(), mine = dr?.day === day;
+  ask(`${daySay(day)}の記録を全部消します。点数、作った文${mine ? '、とちゅうまで書いた字' : ''}が消えて、元にはもどせません。同じ字が、また次の分として出ます。`, '消す', () => {
+    if (mine) ls.del('draft');
+    for (const id of ids) { delete days[id]; ls.del('ink.' + id); touch(id, true); }
+    home();
+  });
 }
 
 // ---- 部品 ----
@@ -384,11 +399,12 @@ async function result(id, fin) {
   const x = days[id]; if (!x) return home(); const box = h('div', {}, h('p', {className: 'sub'}, '書いた字を読みこんでいます…'));
   show('result', h('header', {className: 'band'}, h('div', {className: 'wrap'}, h('h1', {}, when(x.at) + 'の記録'), h('button', {id: 'rhome', style: 'color:var(--ink)', onclick: home}, 'ホームへ'))),
     h('div', {className: 'wrap res'}, fin ? h('div', {className: 'today', id: 'fin'}, h('h2', {}, '今日の分は終わりです'), h('p', {}, 'おうちの人に、作った文を見せましょう。')) : null, box));
+  const tools = () => h('div', {className: 'row'}, h('button', {id: 'rredo', onclick: () => redoDay(dayPages(x.day))}, `${daySay(x.day)}の分をもう一度、最初から`), h('button', {id: 'rerase', onclick: () => eraseDay(x.day)}, `${daySay(x.day)}の記録を消す`));
   const ink = await getInk(id) || [];
   box.replaceChildren(...(x.cn && ink[0]?.c?.some(c => c.length) ? [h('section', {className: 'rp'}, made(ink[0].c, x.pg[0].cw, x.cn))] : []), ...x.pg.filter(g => pageOf[g.p]).map((g, n) => { const pg = pageOf[g.p], [a, b] = score(pg, g.m), bad = pg.s.map((_, i) => i).filter(i => !okAll(g.m[i]));
     return h('section', {className: 'rp'}, h('h2', {}, `${pg.u}　`, h('span', {className: 'k'}, [...g.p].join('・'))), h('p', {}, '1回目にできた数　', h('span', {className: 'big'}, a), ` / ${b}`, h('span', {className: 'tag', style: 'margin-left:14px'}, `まちがい直し ${g.r}回`)),
       !x.cn && ink[n]?.c?.some(c => c.length) ? made(ink[n].c, g.cw, pg.ex.map(e => e[0])) : null,
-      bad.length ? [h('h3', {}, '1回目にまちがえた文'), h('div', {className: 'items'}, bad.map(i => item(pg, i, ink[n]?.d?.[i], g.m[i])))] : h('p', {}, '書き取りは、1回目で全部できました。')); }));
+      bad.length ? [h('h3', {}, '1回目にまちがえた文'), h('div', {className: 'items'}, bad.map(i => item(pg, i, ink[n]?.d?.[i], g.m[i])))] : h('p', {}, '書き取りは、1回目で全部できました。')); }), tools());
 }
 
 // ---- ホーム ----
@@ -400,8 +416,8 @@ function home() {
   const PN = {learn: 'おぼえる', word: 'おぼえる', dict: '書き取り', rev: '書き取り', comp: '文を作る'};
   const firsts = (ps, dr) => [...new Set(ps.map(p => pageOf[p]?.u).filter(Boolean))].map((u, n) => h('button', {id: 'first' + (n || ''), onclick: () => restart(u, dr)}, `「${u}」の最初から`));
   const box = !act.length ? h('div', {className: 'today'}, h('p', {}, '使う回を、下の「回をえらぶ」で1つ以上えらんでください。'))
-    : dr ? h('div', {className: 'today'}, h('h2', {}, 'とちゅうのおぼえ帳'), names(dr.ps), h('p', {}, `「${PN[dr.ph]}」のとちゅうからです。`), h('div', {className: 'row'}, h('button', {id: 'resume', className: 'go', onclick: go}, 'つづきから'), firsts(dr.ps, dr), unitPages(pageOf[dr.ps[0]].u)[0] !== dr.ps[0] ? h('button', {id: 'redopage', onclick: () => redoDay(dr)}, '今日の分を最初から') : null))
-    : did ? h('div', {className: 'today'}, h('h2', {}, '今日の分は終わりました'), h('div', {className: 'row'}, h('button', {className: 'go', onclick: () => result(did[0])}, '今日の記録を見る'), h('button', {id: 'more', onclick: start}, '次の分もする'), firsts(did[1].pg.map(g => g.p))))
+    : dr ? h('div', {className: 'today'}, h('h2', {}, 'とちゅうのおぼえ帳'), names(dr.ps), h('p', {}, `「${PN[dr.ph]}」のとちゅうからです。`), h('div', {className: 'row'}, h('button', {id: 'resume', className: 'go', onclick: go}, 'つづきから'), h('button', {id: 'redoday', onclick: () => redoDay(dr.ps)}, `${daySay(dr.day)}の分を最初から`), firsts(dr.ps, dr)), h('div', {className: 'row'}, h('button', {id: 'erase', onclick: () => eraseDay(dr.day)}, `${daySay(dr.day)}の記録を消す`)))
+    : did ? h('div', {className: 'today'}, h('h2', {}, '今日の分は終わりました'), h('div', {className: 'row'}, h('button', {className: 'go', onclick: () => result(did[0])}, '今日の記録を見る'), h('button', {id: 'more', onclick: start}, '次の分もする'), h('button', {id: 'redoday', onclick: () => redoDay(dayPages(today))}, '今日の分を最初から'), firsts(did[1].pg.map(g => g.p))), h('button', {id: 'erase', onclick: () => eraseDay(today)}, '今日の記録を消す'))
     : h('div', {className: 'today'}, h('h2', {}, `今日の${n}字`), names(nx), h('p', {}, `おぼえる${n}字　→　書き取り${merge(nx).s.length}文` + (cfg.comp ? `　→　文を作る${cfg.comp}つ` : '')), h('div', {className: 'row'}, h('button', {id: 'start', className: 'go', onclick: start}, '始める'), unitPages(pageOf[nx[0]].u)[0] !== nx[0] ? firsts(nx.slice(0, 1)) : null));
   const miss = {}; for (const [, x] of L) for (const g of x.pg) { const pg = pageOf[g.p]; pg?.s.forEach(([s1], i) => boxesOf(s1).flatMap(b => [...s1[b][0]]).forEach((ch, j) => { if (g.m[i] && KJ[ch]) miss[ch] = g.m[i][j] === 1 ? 2 : 1; })); }
   const setCfg = o => { cfg = {...cfg, ...o}; ls.set('cfg', cfg); dirty.cfg = Date.now(); saveLocal(); sync(); home(); };
