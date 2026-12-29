@@ -110,6 +110,7 @@ dialog svg{width:100%;aspect-ratio:1;border:1.5px solid var(--line);border-radiu
 @media(max-width:480px){.rd{grid-template-columns:minmax(0,1fr) 104px}.rd .lane{grid-column:1/-1}}
 summary{cursor:pointer;min-height:44px;align-content:center;color:var(--sub)}
 /* おぼえ帳 */
+#app:has(.work)~#ver{display:none}
 .work{height:100%;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.work>.foot,.work>.bar{flex:none}
 .pn{white-space:nowrap}.pn .k{margin-left:10px;font-size:19px;color:var(--pink)}.bar{justify-content:space-between;flex-wrap:wrap;gap:6px 14px}
 .ph{display:flex;gap:4px;font-size:14px;font-weight:700}.ph span{padding:4px 14px;border-radius:99px;color:var(--sub)}.ph .now{background:var(--pink);color:var(--onp)}.ph .past{color:var(--blue);background:var(--bluebg)}
@@ -153,6 +154,9 @@ dialog.wide{width:min(94vw,680px);max-height:92vh}.dtop{display:grid;grid-templa
 { const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches, box = document.getElementById('inst');
   box.hidden = !!app; box.querySelector('button').onclick = () => { box.hidden = true; };
   navigator.storage?.persist?.().catch(() => {});
+  // 新しい版が入ったら、書いている途中でなければ自分で開き直す。書いている間は、ホームにもどるまで待つ
+  if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { const t = setInterval(() => { if (!document.querySelector('.work, dialog[open]')) { clearInterval(t); location.reload(); } }, 500); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {}); }
 </script>
+<p class="wrap sub" id="ver" style="padding-bottom:24px">版：12/30 05:31</p>
 </body></html>
