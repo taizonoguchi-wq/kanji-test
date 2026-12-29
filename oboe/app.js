@@ -31,7 +31,7 @@ const pageOf = Object.fromEntries(P.map(p => [p.id, p])), KJ = Object.fromEntrie
 // ---- 記録 ----
 // days: {id: {at, day, pg:[{p:ページ, m:[文ごとの○×(1回目)], r:やり直しの回数, cw:[使った熟語]}]}}   ink: {d:[文ごとの字], c:[作文]}
 // comp は1日の文の数。前は1枚ごとの数だったので、v のない設定は2にする（なしは、なしのまま）
-function fixCfg(c) { c = {n: 2, comp: 2, off: [], ...c}; if (c.v !== 2) { if (c.comp) c.comp = 2; c.v = 2; } return c; }
+function fixCfg(c) { c = {n: 2, comp: 2, off: [], ...c}; if (!(c.v >= 2)) { if (c.comp) c.comp = 2; } if (!(c.v >= 3)) { if (c.n === 1) c.n = 2; c.v = 3; } return c; } // v3：1日8字を続けて出す形にしたとき、4字の設定を8字にもどした
 let days = ls.get('days') || {}, dirty = ls.get('dirty') || {}, cfg = fixCfg(ls.get('cfg')), db = null, link = 'wait', busy = false, view = 'home';
 const saveLocal = () => { ls.set('days', days); ls.set('dirty', dirty); };
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -97,15 +97,17 @@ const merge = ps => ({ks: ps.flatMap(p => pageOf[p].ks), s: ps.flatMap(p => page
 // つなぎ言葉と例文は、1つ目は1枚目、2つ目は2枚目…から取り、周ごとに変える
 const pickEx = ps => { const c = counts(); return Array.from({length: cfg.comp}, (_, n) => { const p = ps[n % ps.length], ex = pageOf[p].ex; return ex[((c[p] || 0) + Math.floor(n / ps.length) + n % ps.length) % ex.length]; }); };
 const fresh = ps => { const g = merge(ps), ex = pickEx(ps); return {L: g.ks.map(k => ({t: Array.from({length: 5}, () => []), w: k.j.map(j => cellsOf(j).map(() => []))})), D: g.s.map(() => null), m: g.s.map(() => null), rn: g.s.map(() => 0), first: null, d1: null, round: 1, ex, C: ex.map(() => []), cw: ex.map(() => [])}; };
-const newDay = ps => ({v: 2, at: Date.now(), day: dayKey(), ph: 'learn', i: 0, ps, g: fresh(ps)});
-// 前の形（1枚ずつ）のとちゅうの分を、書いた字を残したまま、ひと続きの形に直す
+const newDay = ps => ({v: 2, full: 1, at: Date.now(), day: dayKey(), ph: 'learn', i: 0, ps, g: fresh(ps)});
+// 前の版のとちゅうの分（1枚だけ・途中の字から）は、書いた字を残したまま、1日分に広げて1字目から出す
 function draftOf() {
   const o = ls.get('draft'); if (!o) return null;
-  if (o.v === 2) return o.ps.every(p => pageOf[p]) ? o : null;
-  if (!o.pg?.every(g => pageOf[g.p])) return null;
-  const gs = o.pg.slice(o.pi), ps = gs.map(g => g.p), n = {...newDay(ps), at: o.at, day: o.day}, g = n.g;
-  g.L = gs.flatMap(x => x.L); g.D = gs.flatMap(x => x.d1 || x.D); g.m = gs.flatMap(x => x.first || x.m);
-  const left = g.L.findIndex(x => !x.ok); n.i = left < 0 ? 0 : left - left % 2; if (left < 0) n.ph = 'dict';
+  if (o.full) return o.ps.every(p => pageOf[p]) ? o : null;
+  const v1 = o.v !== 2, had = v1 ? (o.pg || []).slice(o.pi).map(g => g.p) : o.ps, gs = v1 ? (o.pg || []).slice(o.pi) : [o.g];
+  if (!had.length || !had.every(p => pageOf[p])) return null;
+  const ps = [...had, ...nextPages(99).filter(p => !had.includes(p))].slice(0, Math.max(had.length, cfg.n)), n = {...newDay(ps), at: o.at, day: o.day}, g = n.g;
+  const put = (to, from) => from.forEach((x, i) => { if (x) to[i] = x; });
+  put(g.L, gs.flatMap(x => x.L)); put(g.D, gs.flatMap(x => x.d1 || x.D)); put(g.m, gs.flatMap(x => x.first || x.m));
+  if (!v1 && o.g.C.some(c => c.length)) { g.ex = o.g.ex; g.C = o.g.C; g.cw = o.g.cw; }
   ls.set('draft', n); return n;
 }
 // 熟語のマス：見本のある字は書くマス、ない字と送りがなは印刷
