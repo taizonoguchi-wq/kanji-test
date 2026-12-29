@@ -262,7 +262,7 @@ function home() {
     const v = cs.filter(c => filter < 0 || state(by[c]) === filter);
     grid.replaceChildren(...(v.length ? v.map(c => h('button', {className: 's' + state(by[c]), ariaLabel: c + ' ' + STATE[state(by[c])], onclick: () => showChar(c)}, c)) : [h('p', {className: 'sub', style: 'grid-column:1/-1'}, 'この字は、いまはありません。')]));
   }; drawGrid();
-  show('home', h('header', {className: 'band'}, h('div', {className: 'wrap'}, h('h1', {}, '毎日の漢字テスト'), h('span', {id: 'st', style: 'font-size:14px'}))),
+  show('home', h('header', {className: 'band'}, h('div', {className: 'wrap'}, h('h1', {}, '漢字テスト'), h('span', {id: 'st', style: 'font-size:14px'}))),
     h('div', {className: 'wrap home'}, h('section', {className: 'stackv'}, box, cal, h('p', {className: 'sub'}, '数字は、1回目の正解数です。青い日は、まちがい直しまで終わった日です。「直し」は、まちがい直しの回数です。'),
         list.some(([, x]) => x.graded) ? h('details', {}, h('summary', {}, '記録を消す'), list.filter(([, x]) => x.graded).slice(0, 20).map(([id, x]) => h('div', {className: 'hist'}, h('span', {}, `${when(x.at)}　${x.m.filter(right).length}/${x.qs.length}`), h('button', {onclick: () => ask('このテストの記録を消しますか。漢字の進みからも消えます。', '消す', () => { delete sess[id]; ls.del('ink.' + id); touch(id, 'del'); home(); })}, '消す')))) : null),
       h('section', {className: 'stackv'}, h('h2', {}, '書けた漢字'), bars, tabs, grid, h('p', {className: 'sub'}, '続けて2回書けたら「おぼえた」になります。まちがえた字は次の日から出し直します。字をさわると筆順が見られます。'))),
