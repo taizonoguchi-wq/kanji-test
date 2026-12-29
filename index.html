@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>毎日の漢字テスト</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="小学1〜6年の漢字を、毎日30問、手書きで練習するアプリ">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="漢字テスト"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+
+<style>
+@font-face{font-family:"Klee One";font-weight:600;font-display:swap;src:url(fonts/klee.woff2) format("woff2")}
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:500;font-display:swap;src:url(fonts/zen500.woff2) format("woff2")}
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:700;font-display:swap;src:url(fonts/zen700.woff2) format("woff2")}
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:900;font-display:swap;src:url(fonts/zen900.woff2) format("woff2")}
+#inst{position:fixed;inset:auto 12px 12px;z-index:9;background:var(--ink);color:var(--bg);border-radius:12px;padding:14px 16px;display:flex;gap:14px;align-items:center;justify-content:space-between}#inst button{color:var(--ink);flex:none}#inst[hidden]{display:none}
+
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d1719);--ink:light-dark(#2a2023,#f6ecee);--sub:light-dark(#75636a,#bba8ae);
+--pink:light-dark(#d23f63,#f0809b);--pinkbg:light-dark(#fde9ee,#43232d);--band:light-dark(#d23f63,#8c2944);--blue:light-dark(#2f64ad,#8db8f2);--bluebg:light-dark(#e3edfa,#223148);
+--line:light-dark(#ecd3da,#4d383f);--card:light-dark(#fff,#282022);--onp:light-dark(#fff,#2b0f17);--onb:light-dark(#fff,#0e1c30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.6 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+.k{font-family:"Klee One","Hiragino Maru Gothic ProN","Yu Kyokasho",serif;font-weight:600}
+h1,h2,p{margin:0}h2{font-size:20px;line-height:1.3}
+button{font:inherit;font-weight:700;color:inherit;background:var(--card);border:1.5px solid var(--line);border-radius:10px;min-height:44px;padding:8px 16px;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+button.go{background:var(--pink);border-color:var(--pink);color:var(--onp)}
+button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sub{color:var(--sub);font-size:14px}
+.wrap{max-width:1240px;margin:auto;padding-inline:clamp(16px,3vw,36px)}
+.band{background:var(--band);color:#fff}
+.band .wrap{display:flex;justify-content:space-between;align-items:center;gap:8px 20px;flex-wrap:wrap;padding-block:16px}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.15}
+.home{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px clamp(24px,4vw,56px);padding-block:26px 48px;align-items:start}
+.stackv{display:grid;gap:14px;align-content:start}
+.resume{background:var(--bluebg);border-radius:12px;padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.unit{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer;min-height:44px}
+.unit input{width:22px;height:22px;accent-color:var(--pink);margin:0}
+.unit .k{grid-column:2/4;color:var(--sub);font-size:15px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:5px}
+.grid button{padding:0;aspect-ratio:1;min-height:0;font-size:25px;line-height:1;border-radius:6px;font-family:"Klee One",serif;font-weight:600}
+.s0{color:var(--sub);border-color:var(--line)}
+button.s1,.tag.s1{background:var(--pink);border-color:var(--pink);color:var(--onp)}
+button.s2,.tag.s2{background:var(--bluebg);border-color:var(--bluebg);color:var(--blue)}
+button.s3,.tag.s3{background:var(--blue);border-color:var(--blue);color:var(--onb)}
+.tag{border:1.5px solid var(--line);border-radius:99px;padding:3px 12px;font-size:14px;font-weight:700}
+.hist{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.score{font-size:22px;font-weight:900;font-variant-numeric:tabular-nums}
+/* テスト */
+.test{height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.bar{display:flex;align-items:center;gap:14px;padding:10px clamp(12px,3vw,32px)}
+.prog{flex:1;height:8px;background:var(--pinkbg);border-radius:9px;overflow:hidden}.prog i{display:block;height:100%;background:var(--pink)}
+.q{font-size:clamp(21px,3.3vw,34px);line-height:2;padding:0 clamp(16px,5vw,64px);text-align:left;max-width:1100px;margin:auto;width:100%}
+.q rt,.a rt{font-size:.45em;font-family:"Zen Kaku Gothic New",sans-serif}
+.t{color:var(--pink);border-bottom:3px solid var(--pink);padding-bottom:2px}
+.boxes{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-content:center;padding:4px 12px;overflow:hidden}
+.box{display:grid;gap:6px}
+.box .row{justify-content:space-between;flex-wrap:nowrap}.box .row button{flex:1;padding:4px;font-size:14px}
+svg.pad *{pointer-events:none}.test .boxes{touch-action:none}
+svg.pad{display:block;border:2.5px solid var(--pink);border-radius:4px;background:var(--card);touch-action:none;cursor:crosshair;width:var(--s);height:var(--s)}
+svg .guide{stroke:var(--line);stroke-width:.6;stroke-dasharray:2.5 2.5}
+svg .ink{fill:none;stroke:var(--ink);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+svg .ink.bad{stroke:var(--pink)}
+svg .model{stroke:var(--blue)}
+.foot{display:flex;justify-content:space-between;gap:12px;padding:12px clamp(12px,3vw,32px) max(12px,env(safe-area-inset-bottom))}
+.foot button{min-width:128px;min-height:52px;font-size:18px}
+/* 丸つけ */
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:0 40px;padding-block:14px 110px}
+.item{border-bottom:1px solid var(--line);padding:16px 0;display:grid;gap:10px;align-content:start}
+.a{font-size:18px;line-height:1.95}
+.chars{display:flex;flex-wrap:wrap;gap:14px 18px}
+.ch{display:grid;gap:6px;width:208px}
+.pair{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--line);border-radius:6px;overflow:hidden}
+.pair svg{display:block;width:100%;aspect-ratio:1}
+.pair button{all:unset;cursor:pointer;border-left:1.5px solid var(--line);background:var(--bluebg)}
+.pair button:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
+.ox{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ox button{font-size:22px;line-height:1;padding:4px}
+.ox .o.on{background:var(--blue);border-color:var(--blue);color:var(--onb)}.ox .x.on{background:var(--pink);border-color:var(--pink);color:var(--onp)}
+.note{font-size:13px;line-height:1.4;min-height:1.4em;color:var(--sub)}.note.w{color:var(--pink);font-weight:700}
+.dock{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1.5px solid var(--line);padding:12px 0 max(12px,env(safe-area-inset-bottom))}
+.dock .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.big{font-size:clamp(64px,12vw,120px);font-weight:900;line-height:1;color:var(--pink)}
+.res{display:grid;gap:22px;padding-block:32px 60px}
+.done{min-height:100%;display:grid;place-content:center;gap:16px;padding:24px;text-align:center;justify-items:center}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);padding:20px;width:min(92vw,380px)}
+dialog::backdrop{background:#0008}
+dialog svg{width:100%;aspect-ratio:1;border:1.5px solid var(--line);border-radius:6px;display:block}
+@media(max-width:760px){.home{grid-template-columns:minmax(0,1fr)}.ch{width:148px}.foot button{min-width:104px}}
+.today{background:var(--pinkbg);border-radius:14px;padding:20px;display:grid;gap:12px;justify-items:start}.today h2{font-size:26px}.today .go{font-size:20px;min-height:58px;padding-inline:32px}
+.cal{display:grid;gap:8px}.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.dow{text-align:center;font-size:13px;color:var(--sub)}
+.day,.days .has{border:1.5px solid var(--line);border-radius:8px;min-height:56px;padding:3px 6px;display:grid;align-content:start;text-align:left;line-height:1.25;color:var(--sub)}
+.days .has{background:var(--blue);border-color:var(--blue);color:var(--onb)}.days .has.open{background:var(--bluebg);border-color:var(--blue);color:var(--blue)}.days small{font-size:13px}.days .has b{font-size:19px;font-weight:900}.days .has .rn{font-size:11px;white-space:nowrap}.days .now{border-color:var(--pink);box-shadow:0 0 0 1.5px var(--pink)}
+.bars{display:grid;gap:2px}.barrow{display:grid;grid-template-columns:44px minmax(0,1fr) 72px;gap:10px;align-items:center;border-color:transparent;padding:4px 8px;text-align:left}.barrow[aria-pressed=true]{border-color:var(--ink)}
+.track{display:flex;height:14px;border-radius:9px;overflow:hidden;background:var(--pinkbg)}.track i{height:100%}.track .s3{background:var(--blue)}.track .s2{background:light-dark(#9dbde6,#4d6f9f)}.track .s1{background:var(--pink)}.num{text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+.todo{padding:0 clamp(16px,5vw,64px);max-width:1100px;margin:auto;color:var(--sub);font-weight:700;font-size:15px}
+.boxes.kana{display:grid;gap:6px}.boxes.kana .box button{font-size:13px;min-width:0;white-space:nowrap}
+.ansq{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;padding-left:clamp(16px,4vw,48px)}.ansq .q{padding-left:clamp(14px,2vw,28px);margin:0;font-size:clamp(19px,2.8vw,28px)}
+.mark{display:grid;justify-items:center;font-weight:900;line-height:1}.mark b{font-size:clamp(64px,10vw,104px);line-height:.95}.mark span{font-size:15px}.mark.ok{color:var(--blue)}.mark.ng{color:var(--pink)}
+.ansb{overflow:auto;padding:10px clamp(16px,4vw,48px);display:grid;align-content:safe center;gap:12px}
+.answ{display:flex;flex-wrap:wrap;gap:16px 22px;justify-content:center}.ch2{display:grid;gap:6px;width:min(100%,var(--c,340px));justify-items:stretch}.answ:has(.ch2:nth-child(3)){--c:300px}.answ:has(.ch2:nth-child(4)){--c:226px}
+.ansb .ox{max-width:200px;width:100%;margin-inline:auto}
+.ansr{display:grid;gap:18px;justify-items:center;text-align:center}.yomi2{font-size:clamp(40px,7vw,68px);line-height:1.2;color:var(--blue)}.fix{display:grid;gap:6px;justify-items:center}.fix .ox{width:200px}
+.kcells{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}.kcells svg{width:84px;height:84px;border:1.5px solid var(--line);border-radius:6px}.kcells.sm{justify-content:flex-start}.kcells.sm svg{width:52px;height:52px}
+@media(max-width:600px){.foot button{min-width:0;padding-inline:12px;font-size:16px}}
+.rd{display:grid;grid-template-columns:minmax(0,340px) auto 104px;gap:12px;align-items:center}.rd .lane{max-width:340px;border:1.5px solid var(--line);border-radius:6px;overflow:hidden}.rd .lane svg{display:block;width:100%}.yomi{font-size:20px;color:var(--blue)}
+@media(max-width:480px){.rd{grid-template-columns:minmax(0,1fr) 104px}.rd .lane{grid-column:1/-1}}
+summary{cursor:pointer;min-height:44px;align-content:center;color:var(--sub)}
+</style></head><body>
+<main id="app"><p class="wrap" style="padding-block:40px" id="load">問題を読みこんでいます…</p></main>
+<dialog id="dlg"></dialog>
+<div id="inst" hidden><p><b>先にホーム画面に追加してください。</b><br>Safariの共有ボタンから「ホーム画面に追加」を選び、できたアイコンから開きます。Safariで使った記録は、アイコンのほうには移りません。</p><button type="button">閉じる</button></div>
+<script src="match.js"></script>
+<script src="app.js"></script>
+<script>
+{ const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches, box = document.getElementById('inst');
+  box.hidden = !!app; box.querySelector('button').onclick = () => { box.hidden = true; };
+  navigator.storage?.persist?.().catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {}); }
+</script>
+</body></html>
