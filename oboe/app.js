@@ -30,7 +30,9 @@ const pageOf = Object.fromEntries(P.map(p => [p.id, p])), KJ = Object.fromEntrie
 
 // ---- 記録 ----
 // days: {id: {at, day, pg:[{p:ページ, m:[文ごとの○×(1回目)], r:やり直しの回数, cw:[使った熟語]}]}}   ink: {d:[文ごとの字], c:[作文]}
-let days = ls.get('days') || {}, dirty = ls.get('dirty') || {}, cfg = {n: 2, comp: 3, off: [], ...ls.get('cfg')}, db = null, link = 'wait', busy = false, view = 'home';
+// comp は1日の文の数。前は1枚ごとの数だったので、v のない設定は2にする（なしは、なしのまま）
+function fixCfg(c) { c = {n: 2, comp: 2, off: [], ...c}; if (c.v !== 2) { if (c.comp) c.comp = 2; c.v = 2; } return c; }
+let days = ls.get('days') || {}, dirty = ls.get('dirty') || {}, cfg = fixCfg(ls.get('cfg')), db = null, link = 'wait', busy = false, view = 'home';
 const saveLocal = () => { ls.set('days', days); ls.set('dirty', dirty); };
 const plain = x => JSON.parse(JSON.stringify(x));
 async function sync() {
@@ -42,7 +44,7 @@ async function sync() {
       else if (id === 'cfg') await db.doc('cfg/main').set(plain(cfg));
       else if (days[id]) {
         const ink = ls.get('ink.' + id);
-        const x = days[id]; await db.doc('days/' + id).set({at: x.at, day: x.day, pg: x.pg.map(g => ({...g, m: g.m.map(a => ({a})), cw: g.cw.map(a => ({a}))}))});
+        const x = days[id]; await db.doc('days/' + id).set({at: x.at, day: x.day, pg: x.pg.map(g => ({...g, m: g.m.map(a => ({a})), cw: g.cw.map(a => ({a}))})), ...(x.cn ? {cn: x.cn} : {})});
         if (ink) for (let i = 0; i < ink.length; i++) if (ink[i]) await db.doc(`ink/${id}-${i}`).set({w: JSON.stringify(ink[i])}); // 1枚ずつ分けて置く
         if (ink && dirty[id] === tag) ls.del('ink.' + id);
       }
@@ -69,14 +71,14 @@ function status() {
   if (!db) { clearTimeout(timer); link = 'off'; return status(); }
   db.collection('days').onSnapshot(snap => {
     const next = {};
-    for (const d of snap.docs) { const v = d.data(); if (Array.isArray(v.pg)) next[d.id] = {at: +v.at, day: String(v.day || ''), pg: v.pg.map(g => ({p: g.p, r: +g.r || 0, m: g.m.map(x => [...x.a]), cw: g.cw.map(x => [...x.a])}))}; }
+    for (const d of snap.docs) { const v = d.data(); if (Array.isArray(v.pg)) next[d.id] = {at: +v.at, day: String(v.day || ''), pg: v.pg.map(g => ({p: g.p, r: +g.r || 0, m: g.m.map(x => [...x.a]), cw: g.cw.map(x => [...x.a])})), ...(Array.isArray(v.cn) ? {cn: [...v.cn]} : {})}; }
     if (snap.metadata.fromCache) for (const id in days) next[id] ??= days[id];
     for (const id in dirty) { if (dirty[id] === 'del') delete next[id]; else if (days[id]) next[id] = days[id]; }
     const same = JSON.stringify(next) === JSON.stringify(days); days = next; saveLocal();
     if (!snap.metadata.fromCache) { clearTimeout(timer); if (link !== 'ok') { link = 'ok'; sync(); } }
     if (!same && view === 'home') home(); else status();
   }, () => { clearTimeout(timer); link = 'err'; status(); });
-  try { const c = await db.doc('cfg/main').get(); if (c.exists && !dirty.cfg) { cfg = {...cfg, ...plain(c.data())}; ls.set('cfg', cfg); if (view === 'home') home(); } } catch {}
+  try { const c = await db.doc('cfg/main').get(); if (c.exists && !dirty.cfg) { cfg = fixCfg(plain(c.data())); ls.set('cfg', cfg); if (view === 'home') home(); } } catch {}
 })();
 addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'home') home(); });
@@ -90,18 +92,33 @@ const active = () => P.filter(p => !cfg.off.includes(p.u));
 const nextPages = (n = cfg.n) => { const c = counts(); return active().map((p, i) => [c[p.id] || 0, i, p.id]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(x => x[2]); };
 const isNew = x => x.length === 3, boxesOf = s => s.map((t, i) => i).filter(i => isNew(s[i]));
 const okAll = m => !!m && m.every(v => v === 1);
-const fresh = p => ({p, L: pageOf[p].ks.map(k => ({t: Array.from({length: 5}, () => []), w: k.j.map(j => cellsOf(j).map(() => []))})), D: pageOf[p].s.map(() => null), m: pageOf[p].s.map(() => null), first: null, d1: null, round: 1, C: Array.from({length: cfg.comp}, () => []), cw: Array.from({length: cfg.comp}, () => [])});
+// 1日分のページをつなげて、ひと続きにする
+const merge = ps => ({ks: ps.flatMap(p => pageOf[p].ks), s: ps.flatMap(p => pageOf[p].s), at: ps.map((p, n) => ps.slice(0, n).reduce((t, q) => t + pageOf[q].s.length, 0))});
+// つなぎ言葉と例文は、1つ目は1枚目、2つ目は2枚目…から取り、周ごとに変える
+const pickEx = ps => { const c = counts(); return Array.from({length: cfg.comp}, (_, n) => { const p = ps[n % ps.length], ex = pageOf[p].ex; return ex[((c[p] || 0) + Math.floor(n / ps.length) + n % ps.length) % ex.length]; }); };
+const fresh = ps => { const g = merge(ps), ex = pickEx(ps); return {L: g.ks.map(k => ({t: Array.from({length: 5}, () => []), w: k.j.map(j => cellsOf(j).map(() => []))})), D: g.s.map(() => null), m: g.s.map(() => null), rn: g.s.map(() => 0), first: null, d1: null, round: 1, ex, C: ex.map(() => []), cw: ex.map(() => [])}; };
+const newDay = ps => ({v: 2, at: Date.now(), day: dayKey(), ph: 'learn', i: 0, ps, g: fresh(ps)});
+// 前の形（1枚ずつ）のとちゅうの分を、書いた字を残したまま、ひと続きの形に直す
+function draftOf() {
+  const o = ls.get('draft'); if (!o) return null;
+  if (o.v === 2) return o.ps.every(p => pageOf[p]) ? o : null;
+  if (!o.pg?.every(g => pageOf[g.p])) return null;
+  const gs = o.pg.slice(o.pi), ps = gs.map(g => g.p), n = {...newDay(ps), at: o.at, day: o.day}, g = n.g;
+  g.L = gs.flatMap(x => x.L); g.D = gs.flatMap(x => x.d1 || x.D); g.m = gs.flatMap(x => x.first || x.m);
+  const left = g.L.findIndex(x => !x.ok); n.i = left < 0 ? 0 : left - left % 2; if (left < 0) n.ph = 'dict';
+  ls.set('draft', n); return n;
+}
 // 熟語のマス：見本のある字は書くマス、ない字と送りがなは印刷
 const cellsOf = j => j.flatMap(r => r.length === 2 ? [...r[0]].filter(c => S[c]) : []);
-function start(e, pg = nextPages()) { if (!pg.length) return; ls.set('draft', {v: 1, at: Date.now(), day: dayKey(), pi: 0, ph: 'learn', i: 0, pg: pg.map(fresh)}); go(); }
+function start(e, pg = nextPages()) { if (!pg.length) return; ls.set('draft', newDay(pg)); go(); }
 // 単元の最初から：とちゅうの分は消して、その単元の1枚目から始める。終わった日の記録は残る
 const unitPages = u => P.filter(p => p.u === u).map(p => p.id);
 function restart(u, dr) {
   const pg = unitPages(u).slice(0, cfg.n), run = () => start(null, pg);
   dr ? ask(`「${u}」の1枚目（${[...pg[0]].join('・')}）から始めます。いま、とちゅうの分に書いた字は消えます。`, '最初から始める', run) : run();
 }
-function redoPage(dr) {
-  ask(`「${[...dr.pg[dr.pi].p].join('・')}」を、「おぼえる」からやり直します。この1枚に書いた字は消えます。`, 'やり直す', () => { dr.pg[dr.pi] = fresh(dr.pg[dr.pi].p); dr.ph = 'learn'; dr.i = 0; ls.set('draft', dr); go(); });
+function redoDay(dr) {
+  ask(`「${dr.ps.map(p => [...p].join('・')).join('・')}」を、「おぼえる」からやり直します。とちゅうの分に書いた字は消えます。`, 'やり直す', () => start(null, dr.ps));
 }
 
 // ---- 部品 ----
@@ -247,18 +264,18 @@ function showChar(c) {
 }
 
 // ---- 1日の流れ ----
-let d = null;
+let d = null, pg0 = null; // pg0：今日の分をつなげたもの
 const save = () => ls.set('draft', d);
 const PH = [['learn', 'おぼえる'], ['dict', '書き取り'], ['comp', '文を作る']];
 function frame(main, foot, frac) {
   const cur = d.ph === 'rev' ? 'dict' : d.ph === 'word' ? 'learn' : d.ph, at = PH.findIndex(x => x[0] === cur);
-  const tabs = h('div', {className: 'ph'}, PH.filter(x => x[0] !== 'comp' || cfg.comp).map(([k, n], i) => h('span', {className: i === at ? 'now' : i < at ? 'past' : ''}, n)));
-  show('work', h('div', {className: 'work'}, h('div', {className: 'bar'}, h('button', {id: 'quit', onclick: e => { if (!palm(e)) { anim++; home(); } }}, '中断'), h('b', {className: 'pn'}, d.pg.length > 1 ? `${d.pi + 1}枚目／${d.pg.length}枚` : '', h('span', {className: 'k'}, [...d.pg[d.pi].p].join('・'))), tabs, h('b', {className: 'num'}, frac)), main, h('div', {className: 'foot'}, foot)));
+  const tabs = h('div', {className: 'ph'}, PH.filter(x => x[0] !== 'comp' || d.g.C.length).map(([k, n], i) => h('span', {className: i === at ? 'now' : i < at ? 'past' : ''}, n)));
+  show('work', h('div', {className: 'work'}, h('div', {className: 'bar'}, h('button', {id: 'quit', onclick: e => { if (!palm(e)) { anim++; home(); } }}, '中断'), h('b', {className: 'pn'}, h('span', {className: 'k'}, d.ps.join(''))), tabs, h('b', {className: 'num'}, frac)), main, h('div', {className: 'foot'}, foot)));
   shownAt = Date.now();
 }
 const btn = (id, t, fn, cls = '') => h('button', {id, className: cls, onclick: tap(fn)}, t);
 function go() {
-  d = ls.get('draft'); if (!d || !d.pg.every(g => pageOf[g.p])) { ls.del('draft'); return home(); }
+  d = draftOf(); if (!d) { ls.del('draft'); return home(); } pg0 = merge(d.ps);
   dlg.className = '';
   ({learn, word: words, dict, rev, comp})[d.ph]();
 }
@@ -270,7 +287,7 @@ const pair = ks => [d.i, d.i + 1].filter(n => n < ks.length);
 const pairNo = ks => { const p = pair(ks); return `${p.map(n => n + 1).join('・')}字目／${ks.length}字`; };
 function learn() {
   d.i -= d.i % 2;
-  const g = d.pg[d.pi], ks = pageOf[g.p].ks, at = pair(ks), all = at.flatMap(n => g.L[n].t), ms = at.map(n => modelSvg(ks[n].c));
+  const g = d.g, ks = pg0.ks, at = pair(ks), all = at.flatMap(n => g.L[n].t), ms = at.map(n => modelSvg(ks[n].c));
   const next = btn('next', '次へ', () => step('word', d.i), 'go');
   const upd = () => { const n = all.filter(x => !x.length).length; next.disabled = !!n; next.textContent = n ? `あと${n}マス` : '次へ'; save(); };
   const one = (n, m) => { const k = ks[n]; return h('section', {className: 'one'}, h('div', {className: 'top'}, h('div', {className: 'mod'}, m, h('b', {}, `${k.n}画`), h('button', {ariaLabel: k.c + 'の書き順をもう一度見る', onclick: () => play([m])}, '書き順')), info(k)), steps(k.c),
@@ -283,7 +300,7 @@ function learn() {
 // 熟語を書こう
 function words() {
   d.i -= d.i % 2;
-  const g = d.pg[d.pi], ks = pageOf[g.p].ks, at = pair(ks), done = at.every(n => g.L[n].ok), inks = at.flatMap(n => g.L[n].w.flat());
+  const g = d.g, ks = pg0.ks, at = pair(ks), done = at.every(n => g.L[n].ok), inks = at.flatMap(n => g.L[n].w.flat());
   const next = btn('next', '答え合わせ', () => { if (!done) { at.forEach(n => { g.L[n].ok = true; }); save(); return go(); } if (d.i + 2 < ks.length) step('learn', d.i + 2); else step('dict', 0); }, 'go');
   const upd = () => { if (!done) next.disabled = inks.some(x => !x.length); save(); };
   const shown = at.flatMap(n => ks[n].j.map(() => []));
@@ -299,9 +316,9 @@ function words() {
 
 // 書き取り（裏のページ）。1文ずつ書いて、すぐ○×。まちがえた文は全部正解するまでくり返す
 const sent = (s, st) => s.map(t => isNew(t) ? (st === 'ans' ? h('b', {className: 'bx' + (t[2] ? ' new' : '')}, h('ruby', {}, t[0], h('rt', {}, t[1]))) : h('b', {className: 'bx' + (t[2] ? ' new' : '')}, h('ruby', {}, [...t[0]].map(() => '□').join(''), h('rt', {}, t[1])))) : t.length === 2 ? h('ruby', {}, t[0], h('rt', {}, t[1])) : t[0]);
-const queue = g => g.q || (g.q = pageOf[g.p].s.map((_, i) => i));
+const queue = g => g.q || (g.q = pg0.s.map((_, i) => i));
 function dict() {
-  const g = d.pg[d.pi], pg = pageOf[g.p], q = queue(g), i = q[d.i], [s1, tag, mean] = pg.s[i], bx = boxesOf(s1), chars = bx.flatMap(b => [...s1[b][0]]);
+  const g = d.g, pg = pg0, q = queue(g), i = q[d.i], [s1, tag, mean] = pg.s[i], bx = boxesOf(s1), chars = bx.flatMap(b => [...s1[b][0]]);
   g.D[i] ??= chars.map(() => []); const ink = g.D[i], marks = g.m[i], done = !!marks;
   const head = mk => h('div', {className: 'ansq'}, mk, h('div', {}, g.round > 1 ? h('b', {className: 'tag s1'}, `まちがい直し ${g.round - 1}回目`) : null, h('p', {className: 'q k'}, sent(s1, done ? 'ans' : '')), h('p', {className: 'mean2'}, h('i', {className: 'src'}, tag), mean)));
   const prev = btn('prev', '前へ', () => step('dict', d.i - 1)), frac = `${d.i + 1}/${q.length}文`;
@@ -330,11 +347,11 @@ function item(pg, i, ink, m, on) {
 // できた数は、紙と同じく□の数で数える
 const score = (pg, m) => { let ok = 0, all = 0; pg.s.forEach(([s1], i) => { let n = 0; for (const b of boxesOf(s1)) { const len = [...s1[b][0]].length; all++; if (m[i] && m[i].slice(n, n + len).every(v => v === 1)) ok++; n += len; } }); return [ok, all]; };
 function rev() {
-  const g = d.pg[d.pi], pg = pageOf[g.p], q = queue(g), bad = q.filter(i => !okAll(g.m[i])), ok = q.filter(i => okAll(g.m[i]));
+  const g = d.g, pg = pg0, q = queue(g), bad = q.filter(i => !okAll(g.m[i])), ok = q.filter(i => okAll(g.m[i]));
   const n = () => q.filter(i => !okAll(g.m[i])).length, msg = h('b'), big = h('span', {className: 'big'}), next = btn('next', '', () => {
     if (!g.first) { g.first = plain(g.m); g.d1 = plain(g.D); }
-    const left = q.filter(i => !okAll(g.m[i])); if (left.length) { left.forEach(i => { g.m[i] = null; g.D[i] = null; }); g.q = left; g.round++; return step('dict', 0); }
-    if (cfg.comp && g.C.length) return step('comp', 0); pageDone(); }, 'go');
+    const left = q.filter(i => !okAll(g.m[i])); if (left.length) { left.forEach(i => { g.m[i] = null; g.D[i] = null; g.rn[i]++; }); g.q = left; g.round++; return step('dict', 0); }
+    if (g.C.length) return step('comp', 0); dayDone(); }, 'go');
   const upd = () => { const k = n(); big.textContent = q.length - k; msg.textContent = k ? `×の${k}文を、もう一度書きます。` : '全部できました。'; next.textContent = k ? `×の${k}文をもう一度` : '次へ'; save(); };
   const sec = (t, a) => a.length ? [h('h2', {style: 'padding-top:20px'}, `${t} ${a.length}文`), h('div', {className: 'items'}, a.map(i => item(pg, i, g.D[i], g.m[i], upd)))] : null;
   frame(h('div', {className: 'scroll wrap'}, h('h2', {}, g.round > 1 ? `まちがい直し ${g.round - 1}回目の○×` : '○×の一覧'), h('p', {}, big, ` / ${q.length}文 正解`), h('p', {className: 'sub'}, '判定がちがうときは、ここで○×を直せます。'), sec('まちがえた文', bad), sec('正解した文', ok)), [msg, next], '');
@@ -342,55 +359,54 @@ function rev() {
 }
 // 熟語2つ＋つなぎ言葉で文を作る。丸つけはせず、書いたものを残す
 function comp() {
-  const g = d.pg[d.pi], pg = pageOf[g.p], [cn, ex] = pg.ex[d.i], st = g.C[d.i], cw = g.cw[d.i], last = d.i === g.C.length - 1;
-  const next = btn('next', last ? (d.pi < d.pg.length - 1 ? 'この1枚を終わる' : '今日の分を終わる') : '次へ', () => last ? pageDone() : step('comp', d.i + 1), 'go');
+  const g = d.g, pg = pg0, [cn, ex] = g.ex[d.i], st = g.C[d.i], cw = g.cw[d.i], last = d.i === g.C.length - 1;
+  const next = btn('next', last ? '今日の分を終わる' : '次へ', () => last ? dayDone() : step('comp', d.i + 1), 'go');
   const upd = () => { next.disabled = !st.length; save(); }, all = [...new Map(pg.ks.flatMap(k => k.w.map(w => [word(w[1]), w]))).entries()];
   const chips = h('div', {className: 'chips'}, all.map(([t, w]) => { const b = h('button', {className: 'chip k', ariaPressed: String(cw.includes(t)), title: w[2], onclick: e => { if (palm(e)) return; const at = cw.indexOf(t); if (at >= 0) cw.splice(at, 1); else { if (cw.length > 1) cw.shift(); cw.push(t); } [...chips.children].forEach((x, n) => x.ariaPressed = String(cw.includes(all[n][0]))); upd(); }}, furi(w[1])); return b; }));
   frame(h('div', {className: 'comp'}, h('div', {className: 'qh'}, h('h2', {}, '熟語2つと「', h('span', {className: 'pk'}, cn), '」を使って、文を作ろう'), h('p', {className: 'exs'}, h('i', {className: 'src'}, '例'), h('span', {className: 'k'}, ex))), chips, pad(st, upd, {lines: 3}, 900, 330)), [btn('prev', '前へ', () => d.i ? step('comp', d.i - 1) : step('rev', 0)), next], `${d.i + 1}/${g.C.length}`);
   upd();
+  // 熟語が8字分ならぶので、書く欄は残りの高さに合わせる
+  const el = app.querySelector('.comp'); ro?.disconnect(); ro = new ResizeObserver(() => { for (let w = 1120; w >= 520; w -= 20) { el.style.setProperty('--w', w + 'px'); if (el.scrollHeight <= el.clientHeight + 1) break; } }); ro.observe(el);
 }
-function pageDone() {
-  if (!d.id) d.id = 'd' + d.at.toString(36) + Math.random().toString(36).slice(2, 5);
-  const g = d.pg[d.pi], ink = ls.get('ink.' + d.id) || d.ink || []; ink[d.pi] = {d: g.d1 || g.D, c: g.C}; d.ink = ink; ls.set('ink.' + d.id, ink);
-  days[d.id] = {at: Date.now(), day: d.day, pg: d.pg.slice(0, d.pi + 1).map(g => ({p: g.p, m: g.first || g.m, r: g.round - 1, cw: g.cw}))};
-  touch(d.id);
-  if (d.pi < d.pg.length - 1) { d.pi++; d.ph = 'learn'; d.i = 0; save(); return rest(); }
-  const id = d.id; ls.del('draft'); result(id, true);
-}
-function rest() {
-  show('rest', h('div', {className: 'done'}, h('h1', {}, `${d.pi}枚目が終わりました`), h('p', {}, `次は「${[...d.pg[d.pi].p].join('・')}」の${pageOf[d.pg[d.pi].p].ks.length}字です。休んでから続けても、このまま続けてもかまいません。`), h('div', {className: 'row'}, h('button', {id: 'gohome', onclick: home}, 'ひと休みする'), h('button', {id: 'cont', className: 'go', onclick: go}, '続ける'))));
+// 記録はページごとに分けて残す（何周したか、できた数を紙と同じ単位で数えるため）
+function dayDone() {
+  const id = 'd' + d.at.toString(36) + Math.random().toString(36).slice(2, 5), g = d.g, cut = (a, n) => a.slice(pg0.at[n], pg0.at[n] + pageOf[d.ps[n]].s.length);
+  ls.set('ink.' + id, d.ps.map((_, n) => ({d: cut(g.d1 || g.D, n), c: n ? [] : g.C})));
+  days[id] = {at: Date.now(), day: d.day, cn: g.ex.map(e => e[0]), pg: d.ps.map((p, n) => ({p, m: cut(g.first || g.m, n), r: Math.max(...cut(g.rn, n)), cw: n ? [] : g.cw}))};
+  touch(id); ls.del('draft'); result(id, true);
 }
 
 // ---- 結果と記録 ----
+const made = (C, cw, cn) => [h('h3', {}, '作った文'), C.map((c, i) => c.length ? h('figure', {}, h('figcaption', {}, h('b', {className: 'pk'}, `「${cn[i]}」`), cw[i]?.length ? '　使った熟語：' + cw[i].join('、') : ''), (() => { const v = s('svg', {viewBox: '0 0 900 330', class: 'paper', role: 'img', 'aria-label': '作った文'}); [110, 220].forEach(y => v.append(s('path', {class: 'rule', d: `M0 ${y}H900`}))); c.forEach(t => v.append(s('path', {class: 'ink', d: path(parse(t))}))); return v; })()) : null)];
 async function result(id, fin) {
   const x = days[id]; if (!x) return home(); const box = h('div', {}, h('p', {className: 'sub'}, '書いた字を読みこんでいます…'));
   show('result', h('header', {className: 'band'}, h('div', {className: 'wrap'}, h('h1', {}, when(x.at) + 'の記録'), h('button', {id: 'rhome', style: 'color:var(--ink)', onclick: home}, 'ホームへ'))),
     h('div', {className: 'wrap res'}, fin ? h('div', {className: 'today', id: 'fin'}, h('h2', {}, '今日の分は終わりです'), h('p', {}, 'おうちの人に、作った文を見せましょう。')) : null, box));
   const ink = await getInk(id) || [];
-  box.replaceChildren(...x.pg.filter(g => pageOf[g.p]).map((g, n) => { const pg = pageOf[g.p], [a, b] = score(pg, g.m), bad = pg.s.map((_, i) => i).filter(i => !okAll(g.m[i]));
+  box.replaceChildren(...(x.cn && ink[0]?.c?.some(c => c.length) ? [h('section', {className: 'rp'}, made(ink[0].c, x.pg[0].cw, x.cn))] : []), ...x.pg.filter(g => pageOf[g.p]).map((g, n) => { const pg = pageOf[g.p], [a, b] = score(pg, g.m), bad = pg.s.map((_, i) => i).filter(i => !okAll(g.m[i]));
     return h('section', {className: 'rp'}, h('h2', {}, `${pg.u}　`, h('span', {className: 'k'}, [...g.p].join('・'))), h('p', {}, '1回目にできた数　', h('span', {className: 'big'}, a), ` / ${b}`, h('span', {className: 'tag', style: 'margin-left:14px'}, `まちがい直し ${g.r}回`)),
-      ink[n]?.c?.some(c => c.length) ? [h('h3', {}, '作った文'), ink[n].c.map((c, i) => c.length ? h('figure', {}, h('figcaption', {}, h('b', {className: 'pk'}, `「${pg.ex[i][0]}」`), g.cw[i]?.length ? '　使った熟語：' + g.cw[i].join('、') : ''), (() => { const v = s('svg', {viewBox: '0 0 900 330', class: 'paper', role: 'img', 'aria-label': '作った文'}); [110, 220].forEach(y => v.append(s('path', {class: 'rule', d: `M0 ${y}H900`}))); c.forEach(t => v.append(s('path', {class: 'ink', d: path(parse(t))}))); return v; })()) : null)] : null,
+      !x.cn && ink[n]?.c?.some(c => c.length) ? made(ink[n].c, g.cw, pg.ex.map(e => e[0])) : null,
       bad.length ? [h('h3', {}, '1回目にまちがえた文'), h('div', {className: 'items'}, bad.map(i => item(pg, i, ink[n]?.d?.[i], g.m[i])))] : h('p', {}, '書き取りは、1回目で全部できました。')); }));
 }
 
 // ---- ホーム ----
 function home() {
   d = null; ro?.disconnect(); dlg.className = '';
-  const dr = ls.get('draft'), L = list(), today = dayKey(), did = L.find(([, x]) => x.day === today), nx = nextPages(), c = counts(), act = active(), min = act.length ? Math.min(...act.map(p => c[p.id] || 0)) : 0, lapDone = act.filter(p => (c[p.id] || 0) > min).length;
+  const dr = draftOf(), L = list(), today = dayKey(), did = L.find(([, x]) => x.day === today), nx = nextPages(), c = counts(), act = active(), min = act.length ? Math.min(...act.map(p => c[p.id] || 0)) : 0, lapDone = act.filter(p => (c[p.id] || 0) > min).length;
   const names = a => h('span', {className: 'k ks'}, a.map(p => h('span', {}, [...p].join('・'))));
   const n = nx.reduce((t, p) => t + pageOf[p].ks.length, 0), remain = Math.ceil((act.length - lapDone) / cfg.n);
   const PN = {learn: 'おぼえる', word: 'おぼえる', dict: '書き取り', rev: '書き取り', comp: '文を作る'};
-  const first = (u, dr) => u ? h('button', {id: 'first', onclick: () => restart(u, dr)}, `「${u}」の最初から`) : null;
+  const firsts = (ps, dr) => [...new Set(ps.map(p => pageOf[p]?.u).filter(Boolean))].map((u, n) => h('button', {id: 'first' + (n || ''), onclick: () => restart(u, dr)}, `「${u}」の最初から`));
   const box = !act.length ? h('div', {className: 'today'}, h('p', {}, '使う回を、下の「回をえらぶ」で1つ以上えらんでください。'))
-    : dr ? h('div', {className: 'today'}, h('h2', {}, 'とちゅうのおぼえ帳'), names(dr.pg.map(g => g.p)), h('p', {}, `${dr.pi + 1}枚目の「${PN[dr.ph]}」からです。`), h('div', {className: 'row'}, h('button', {id: 'resume', className: 'go', onclick: go}, 'つづきから'), first(pageOf[dr.pg[dr.pi].p]?.u, dr), pageOf[dr.pg[dr.pi].p] && unitPages(pageOf[dr.pg[dr.pi].p].u)[0] !== dr.pg[dr.pi].p ? h('button', {id: 'redopage', onclick: () => redoPage(dr)}, 'この1枚を最初から') : null))
-    : did ? h('div', {className: 'today'}, h('h2', {}, '今日の分は終わりました'), h('div', {className: 'row'}, h('button', {className: 'go', onclick: () => result(did[0])}, '今日の記録を見る'), h('button', {id: 'more', onclick: start}, '次の分もする'), first(pageOf[did[1].pg.at(-1).p]?.u)))
-    : h('div', {className: 'today'}, h('h2', {}, `今日の${n}字`), names(nx), h('p', {}, '表：おぼえる　→　裏：書き取り10文・文を作る'), h('div', {className: 'row'}, h('button', {id: 'start', className: 'go', onclick: start}, '始める'), unitPages(pageOf[nx[0]].u)[0] !== nx[0] ? first(pageOf[nx[0]].u) : null));
+    : dr ? h('div', {className: 'today'}, h('h2', {}, 'とちゅうのおぼえ帳'), names(dr.ps), h('p', {}, `「${PN[dr.ph]}」のとちゅうからです。`), h('div', {className: 'row'}, h('button', {id: 'resume', className: 'go', onclick: go}, 'つづきから'), firsts(dr.ps, dr), unitPages(pageOf[dr.ps[0]].u)[0] !== dr.ps[0] ? h('button', {id: 'redopage', onclick: () => redoDay(dr)}, '今日の分を最初から') : null))
+    : did ? h('div', {className: 'today'}, h('h2', {}, '今日の分は終わりました'), h('div', {className: 'row'}, h('button', {className: 'go', onclick: () => result(did[0])}, '今日の記録を見る'), h('button', {id: 'more', onclick: start}, '次の分もする'), firsts(did[1].pg.map(g => g.p))))
+    : h('div', {className: 'today'}, h('h2', {}, `今日の${n}字`), names(nx), h('p', {}, `おぼえる${n}字　→　書き取り${merge(nx).s.length}文` + (cfg.comp ? `　→　文を作る${cfg.comp}つ` : '')), h('div', {className: 'row'}, h('button', {id: 'start', className: 'go', onclick: start}, '始める'), unitPages(pageOf[nx[0]].u)[0] !== nx[0] ? firsts(nx.slice(0, 1)) : null));
   const miss = {}; for (const [, x] of L) for (const g of x.pg) { const pg = pageOf[g.p]; pg?.s.forEach(([s1], i) => boxesOf(s1).flatMap(b => [...s1[b][0]]).forEach((ch, j) => { if (g.m[i] && KJ[ch]) miss[ch] = g.m[i][j] === 1 ? 2 : 1; })); }
   const setCfg = o => { cfg = {...cfg, ...o}; ls.set('cfg', cfg); dirty.cfg = Date.now(); saveLocal(); sync(); home(); };
   const pick = (id, label, opts, key) => h('div', {className: 'setrow'}, h('span', {}, label), h('div', {className: 'row'}, opts.map(([v, t]) => h('button', {id: id + v, ariaPressed: String(cfg[key] === v), className: cfg[key] === v ? 'on' : '', onclick: () => setCfg({[key]: v})}, t))));
   const open = home.open;
   const set = h('details', {id: 'set', open: !!open, ontoggle: e => { home.open = e.target.open; }}, h('summary', {}, '回をえらぶ・設定'), h('div', {className: 'stackv'}, units.map((u, n) => { const cs = P.filter(p => p.u === u).flatMap(p => p.ks.map(k => k.c)); return h('label', {className: 'unit'}, h('input', {type: 'checkbox', id: 'u' + n, checked: !cfg.off.includes(u), onchange: e => setCfg({off: e.target.checked ? cfg.off.filter(x => x !== u) : [...cfg.off, u]})}), h('b', {}, u), h('span', {className: 'sub'}, `${cs.length}字`), h('span', {className: 'k'}, cs.join(''))); }),
-    pick('n', '1日の量', [[1, '4字（1枚）'], [2, '8字（2枚）'], [3, '12字（3枚）']], 'n'), pick('c', '文を作る数（1枚につき）', [[0, 'なし'], [1, '1つ'], [2, '2つ'], [3, '3つ']], 'comp'), h('p', {className: 'sub'}, '変えた設定は、次に始めるおぼえ帳から使います。')));
+    pick('n', '1日の量', [[1, '4字（1枚）'], [2, '8字（2枚）'], [3, '12字（3枚）']], 'n'), pick('c', '文を作る数（1日）', [[0, 'なし'], [1, '1つ'], [2, '2つ'], [3, '3つ']], 'comp'), h('p', {className: 'sub'}, '変えた設定は、次に始めるおぼえ帳から使います。')));
   show('home', h('header', {className: 'band'}, h('div', {className: 'wrap'}, h('h1', {}, '漢字おぼえ帳'), h('span', {id: 'st', style: 'font-size:14px'}))),
     h('div', {className: 'wrap home'}, h('section', {className: 'stackv'}, box,
         act.length ? h('div', {className: 'stackv'}, h('h2', {}, `${min + 1}周目`), h('div', {className: 'prog'}, h('i', {style: `width:${lapDone / act.length * 100}%`})), h('p', {className: 'sub'}, `${lapDone}/${act.length}枚。1日${cfg.n}枚で、あと${remain}日で1周します。`)) : null, set,
