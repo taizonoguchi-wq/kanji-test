@@ -113,12 +113,15 @@ summary{cursor:pointer;min-height:44px;align-content:center;color:var(--sub)}
 <main id="app"><p class="wrap" style="padding-block:40px" id="load">問題を読みこんでいます…</p></main>
 <dialog id="dlg"></dialog>
 <div id="inst" hidden><p><b>先にホーム画面に追加してください。</b><br>Safariの共有ボタンから「ホーム画面に追加」を選び、できたアイコンから開きます。Safariで使った記録は、アイコンのほうには移りません。</p><button type="button">閉じる</button></div>
+<script>window.VER = '12/30 05:58';</script>
 <script src="match.js"></script>
 <script src="app.js"></script>
 <script>
 { const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches, box = document.getElementById('inst');
   box.hidden = !!app; box.querySelector('button').onclick = () => { box.hidden = true; };
   navigator.storage?.persist?.().catch(() => {});
+  // 新しい版が入ったら、ホームにいるときに自分で開き直す。テスト中は、ホームにもどるまで待つ
+  if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { const t = setInterval(() => { if (document.querySelector('.home') && !document.querySelector('dialog[open]')) { clearInterval(t); location.reload(); } }, 500); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {}); }
 </script>
 </body></html>

@@ -230,16 +230,36 @@ const when = t => new Date(t).toLocaleString('ja-JP', {month: 'numeric', day: 'n
 const right = m => m.every(x => x === 1);
 const show = (name, ...k) => { view = name; app.className = ''; app.style.height = name === 'test' || name === 'done' ? '100%' : ''; app.replaceChildren(...k); scrollTo(0, 0); };
 
+// ---- その日の分をやり直す・消す ----
+const daySay = day => day === dayKey() ? '今日' : `${+day.slice(5, 7)}月${+day.slice(8)}日`;
+// 同じ問題を1問目から。まちがい直しまで終わっていない記録は、新しい点数に置きかわる。終わった記録は残して、2回目として足す
+function redoDay(id) {
+  const x = sess[id], d = ls.get('draft'), src = x || d; if (!src) return home();
+  const over = !!x && x.clear !== false, lose = d ? 'とちゅうまで書いた字は消えます。' : '';
+  ask(`${daySay(src.day)}の${src.qs.length}問を、同じ問題で1問目からやり直します。${lose}${!x ? '' : over ? 'いまの記録は残ります。' : 'いまの点数は、やり直しが終わると新しい点数に変わります。'}`, '最初から始める', () => {
+    ls.set('draft', over ? newDraft(src.qs, true) : {...newDraft(src.qs, src.extra), day: src.day, ...(x ? {redo: id} : d.redo ? {redo: d.redo} : {})}); test(); });
+}
+// その日の記録を、とちゅうの分もふくめて全部消し、始める前にもどす
+function eraseDay(day) {
+  const ids = Object.keys(sess).filter(id => sess[id].day === day), d = ls.get('draft'), mine = d && (d.day === day || ids.includes(d.parent));
+  ask(`${daySay(day)}の記録を全部消します。${ids.length ? '点数とまちがい直しの記録が消えて、漢字の進みからも引かれます。' : ''}${mine ? 'とちゅうまで書いた字も消えます。' : ''}元にはもどせません。${day === dayKey() ? '次に始めると、新しい30問が出ます。' : ''}`, '消す', () => {
+    if (mine) ls.del('draft');
+    for (const id of ids) { delete sess[id]; ls.del('ink.' + id); touch(id, 'del'); }
+    home();
+  });
+}
+const dayTools = (day, id) => h('div', {className: 'row'}, h('button', {id: 'redoday', onclick: () => redoDay(id)}, `${daySay(day)}の分を最初から`), h('button', {id: 'erase', onclick: () => eraseDay(day)}, `${daySay(day)}の記録を消す`));
+
 // ---- ホーム ----
 let grade6 = 6, filter = -1, month = null;
 function home() {
   const {w: by} = stats(), draft = ls.get('draft'), today = dayKey();
   const list = Object.entries(sess).sort((a, b) => b[1].at - a[1].at), wait = list.filter(([, x]) => !x.graded), doneToday = list.find(([, x]) => x.day === today && !x.extra), open = list.find(([, x]) => x.graded && x.day === today && x.clear === false);
   const start = () => { ls.set('draft', newDraft(daily())); test(); };
-  const box = draft ? h('div', {className: 'today'}, h('h2', {}, draft.parent ? `まちがい直し ${draft.round - 1}回目のとちゅうです` : 'とちゅうのテスト'), h('p', {}, draft.rev ? '○×の確認からです。' : draft.parent ? `あと${draft.qs.length - draft.i}問。全部正解すると、この日の分が終わります。` : `${draft.qs.length}問のうち、${draft.i + 1}問目からです。`), h('button', {id: 'resume', className: 'go', onclick: test}, 'つづきから'))
+  const box = draft ? h('div', {className: 'today'}, h('h2', {}, draft.parent ? `まちがい直し ${draft.round - 1}回目のとちゅうです` : 'とちゅうのテスト'), h('p', {}, draft.rev ? '○×の確認からです。' : draft.parent ? `あと${draft.qs.length - draft.i}問。全部正解すると、この日の分が終わります。` : `${draft.qs.length}問のうち、${draft.i + 1}問目からです。`), h('button', {id: 'resume', className: 'go', onclick: test}, 'つづきから'), dayTools(draft.day, draft.parent))
     : wait.length ? h('div', {className: 'today'}, h('h2', {}, '丸つけ待ち'), wait.map(([id, x]) => h('button', {className: 'go', onclick: () => grade(id)}, `${when(x.at)}の${x.qs.length}問に丸つけをする`)), doneToday ? null : h('button', {id: 'start', onclick: start}, '先に今日のテストをする'))
-    : open ? h('div', {className: 'today'}, h('h2', {}, 'まちがい直しが残っています'), h('p', {}, `まちがえた${wrongOf(open[1]).length}問を全部正解すると、今日の分が終わります。`), h('button', {id: 'resume', className: 'go', onclick: () => fixUp(open[0])}, 'まちがい直しをする'))
-    : doneToday ? h('div', {className: 'today'}, h('h2', {}, '今日の分は終わりました'), h('p', {}, `1回目の正解 ${doneToday[1].m.filter(right).length}/${doneToday[1].qs.length}問${doneToday[1].rounds > 1 ? `。まちがい直し ${doneToday[1].rounds - 1}回で全問正解。` : ''}`), h('div', {className: 'row'}, h('button', {className: 'go', onclick: () => result(doneToday[0])}, '結果を見る'), h('button', {id: 'more', onclick: start}, 'もう1回する')))
+    : open ? h('div', {className: 'today'}, h('h2', {}, 'まちがい直しが残っています'), h('p', {}, `まちがえた${wrongOf(open[1]).length}問を全部正解すると、今日の分が終わります。`), h('button', {id: 'resume', className: 'go', onclick: () => fixUp(open[0])}, 'まちがい直しをする'), dayTools(today, open[0]))
+    : doneToday ? h('div', {className: 'today'}, h('h2', {}, '今日の分は終わりました'), h('p', {}, `1回目の正解 ${doneToday[1].m.filter(right).length}/${doneToday[1].qs.length}問${doneToday[1].rounds > 1 ? `。まちがい直し ${doneToday[1].rounds - 1}回で全問正解。` : ''}`), h('div', {className: 'row'}, h('button', {className: 'go', onclick: () => result(doneToday[0])}, '結果を見る'), h('button', {id: 'more', onclick: start}, 'もう1回する（別の問題）')), dayTools(today, doneToday[0]))
     : h('div', {className: 'today'}, h('h2', {}, '今日のテスト'), h('p', {}, '読み20問、書き10問。まちがえた問題は、全部正解するまでくり返します。とちゅうでやめても、つづきからできます。'), h('button', {id: 'start', className: 'go', onclick: start}, '始める'));
   // カレンダー
   const cal = h('div', {className: 'cal'}), drawCal = () => {
@@ -264,9 +284,9 @@ function home() {
   }; drawGrid();
   show('home', h('header', {className: 'band'}, h('div', {className: 'wrap'}, h('h1', {}, '漢字テスト'), h('span', {id: 'st', style: 'font-size:14px'}))),
     h('div', {className: 'wrap home'}, h('section', {className: 'stackv'}, box, cal, h('p', {className: 'sub'}, '数字は、1回目の正解数です。青い日は、まちがい直しまで終わった日です。「直し」は、まちがい直しの回数です。'),
-        list.some(([, x]) => x.graded) ? h('details', {}, h('summary', {}, '記録を消す'), list.filter(([, x]) => x.graded).slice(0, 20).map(([id, x]) => h('div', {className: 'hist'}, h('span', {}, `${when(x.at)}　${x.m.filter(right).length}/${x.qs.length}`), h('button', {onclick: () => ask('このテストの記録を消しますか。漢字の進みからも消えます。', '消す', () => { delete sess[id]; ls.del('ink.' + id); touch(id, 'del'); home(); })}, '消す')))) : null),
+        list.some(([, x]) => x.graded) ? h('details', {}, h('summary', {}, '記録を消す'), list.filter(([, x]) => x.graded).slice(0, 20).map(([id, x]) => h('div', {className: 'hist'}, h('span', {}, `${when(x.at)}　${x.m.filter(right).length}/${x.qs.length}`), h('button', {onclick: () => ask('このテストの記録を消しますか。漢字の進みからも消えます。', '消す', () => { if (ls.get('draft')?.parent === id) ls.del('draft'); delete sess[id]; ls.del('ink.' + id); touch(id, 'del'); home(); })}, '消す')))) : null),
       h('section', {className: 'stackv'}, h('h2', {}, '書けた漢字'), bars, tabs, grid, h('p', {className: 'sub'}, '続けて2回書けたら「おぼえた」になります。まちがえた字は次の日から出し直します。字をさわると筆順が見られます。'))),
-    h('footer', {className: 'wrap sub', style: 'padding-bottom:30px'}, '見本の字形と筆順：', h('a', {href: 'https://kanjivg.tagaini.net/', style: 'color:inherit'}, 'KanjiVG'), '（© Ulrich Apel、', h('a', {href: 'https://creativecommons.org/licenses/by-sa/3.0/', style: 'color:inherit'}, 'CC BY-SA 3.0'), '）。音訓と部首：', h('a', {href: 'https://github.com/mifunetoshiro/kanjium', style: 'color:inherit'}, 'Kanjium'), '／KANJIDIC（EDRDG、', h('a', {href: 'https://creativecommons.org/licenses/by-sa/4.0/', style: 'color:inherit'}, 'CC BY-SA 4.0'), '）'));
+    h('footer', {className: 'wrap sub', style: 'padding-bottom:30px'}, '見本の字形と筆順：', h('a', {href: 'https://kanjivg.tagaini.net/', style: 'color:inherit'}, 'KanjiVG'), '（© Ulrich Apel、', h('a', {href: 'https://creativecommons.org/licenses/by-sa/3.0/', style: 'color:inherit'}, 'CC BY-SA 3.0'), '）。音訓と部首：', h('a', {href: 'https://github.com/mifunetoshiro/kanjium', style: 'color:inherit'}, 'Kanjium'), '／KANJIDIC（EDRDG、', h('a', {href: 'https://creativecommons.org/licenses/by-sa/4.0/', style: 'color:inherit'}, 'CC BY-SA 4.0'), '）', window.VER ? h('p', {id: 'ver'}, '版：' + window.VER) : null));
   status();
 }
 
@@ -388,6 +408,7 @@ function finish(d) {
     ls.del('draft'); if (!p) return home();
     return result(d.parent, true);
   }
+  if (d.redo && sess[d.redo]) { delete sess[d.redo]; ls.del('ink.' + d.redo); touch(d.redo, 'del'); }
   const id = 't' + d.at.toString(36) + Math.random().toString(36).slice(2, 6), m = d.qs.map((k, i) => d.m[i] || (kind(k) === 'r' ? [null] : [...qOf(k).a].map(() => null))), graded = m.flat().every(v => v !== null);
   const x = {at: Date.now(), day: d.day, extra: d.extra || Object.values(sess).some(x => x.day === d.day && !x.extra), graded, qs: d.qs, m, rounds: 1}, left = wrongOf(x); x.clear = !left.length;
   sess[id] = x; ls.set('ink.' + id, d.w); ls.del('draft');
@@ -464,7 +485,7 @@ async function result(id, fin) {
   show('result', h('header', {className: 'band'}, h('div', {className: 'wrap'}, h('h1', {}, '結果'), h('button', {id: 'rhome', style: 'color:var(--ink)', onclick: home}, 'ホームへ'))),
     h('div', {className: 'wrap res'}, fin ? h('div', {className: 'today', id: 'fin'}, h('h2', {}, '全問正解。今日の分は終わりです'), x.rounds > 1 ? h('p', {}, `まちがい直しは${x.rounds - 1}回でした。`) : null) : null, h('div', {}, h('p', {className: 'sub'}, '1回目の点数'), h('div', {className: 'big'}, `${x.m.filter(right).length}`, h('span', {style: 'font-size:.4em;color:var(--sub)'}, ` / ${x.qs.length}問`)), h('p', {className: 'sub'}, when(x.at))),
       h('div', {className: 'row'}, rd[1] ? h('span', {className: 'tag'}, `読み ${rd[0]}/${rd[1]}`) : null, wr[1] ? h('span', {className: 'tag'}, `書き ${wr[0]}/${wr[1]}`) : null, h('span', {className: 'tag', id: 'rn'}, `まちがい直し ${(x.rounds || 1) - 1}回`)),
-      h('div', {className: 'row'}, x.clear === false && bad.length ? h('button', {id: 'again', className: 'go', onclick: () => ls.get('draft')?.parent === id ? test() : ls.get('draft') ? ask('とちゅうのテストを消して、始めますか。', '始める', () => fixUp(id)) : fixUp(id)}, 'まちがい直しをする') : null, h('button', {id: 'regrade', onclick: () => grade(id)}, '丸つけを直す')),
+      h('div', {className: 'row'}, x.clear === false && bad.length ? h('button', {id: 'again', className: 'go', onclick: () => ls.get('draft')?.parent === id ? test() : ls.get('draft') ? ask('とちゅうのテストを消して、始めますか。', '始める', () => fixUp(id)) : fixUp(id)}, 'まちがい直しをする') : null, h('button', {id: 'regrade', onclick: () => grade(id)}, '丸つけを直す')), dayTools(x.day, id),
       h('h2', {}, bad.length ? '1回目にまちがえた問題' : '1回目で全問正解です'), box));
   const w = await getInk(id); box.replaceChildren(...bad.map(i => { const el = itemView(x.qs[i], i, w?.[i], x.m, null); if (x.t?.[i]) el.querySelector('.a').append(h('b', {className: 'tag', style: 'margin-left:10px;font-size:13px'}, `やり直し ${x.t[i]}回`)); return el; }));
 }
