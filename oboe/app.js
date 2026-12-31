@@ -31,7 +31,7 @@ const pageOf = Object.fromEntries(P.map(p => [p.id, p])), KJ = Object.fromEntrie
 // ---- 記録 ----
 // days: {id: {at, day, pg:[{p:ページ, m:[文ごとの○×(1回目)], r:やり直しの回数, cw:[使った熟語]}]}}   ink: {d:[文ごとの字], c:[作文]}
 // comp は1日の文の数。前は1枚ごとの数だったので、v のない設定は2にする（なしは、なしのまま）
-function fixCfg(c) { c = {n: 2, comp: 2, off: [], ...c}; if (!(c.v >= 2)) { if (c.comp) c.comp = 2; } if (!(c.v >= 3)) { if (c.n === 1) c.n = 2; c.v = 3; } if (!(c.v >= 4)) { const nu = ['30〜32', '37・38', '46・47', '53・54'].map(x => '6上 漢字' + x), old = units.filter(u => u.startsWith('6上') && !nu.includes(u)); if (old.every(u => c.off.includes(u))) c.off = [...new Set([...c.off, ...nu])]; c.v = 4; } return c; } // v3：1日8字を続けて出す形にしたとき、4字の設定を8字にもどした。v4：6年上を使わない設定なら、あとから足した6年上の回も使わない
+function fixCfg(c) { c = {n: 2, comp: 2, off: [], ...c}; if (!(c.v >= 2)) { if (c.comp) c.comp = 2; } if (!(c.v >= 3)) { if (c.n === 1) c.n = 2; c.v = 3; } if (!(c.v >= 4)) { const nu = ['30〜32', '37・38', '46・47', '53・54'].map(x => '6上 漢字' + x), old = units.filter(u => u.startsWith('6上') && !nu.includes(u)); if (old.every(u => c.off.includes(u))) c.off = [...new Set([...c.off, ...nu])]; c.v = 4; } if (!(c.v >= 5)) { const on = new Set(units.filter(u => !u.startsWith('5上') && !c.off.includes(u)).map(u => u.split(' ')[0])); if (on.size === 1) c.off = [...new Set([...c.off, ...units.filter(u => u.startsWith('5上'))])]; c.v = 5; } return c; } // v3：1日8字を続けて出す形にしたとき、4字の設定を8字にもどした。v4：6年上を使わない設定なら、あとから足した6年上の回も使わない。v5：1つの学年だけにしている設定なら、あとから足した5年上は使わない
 let days = ls.get('days') || {}, dirty = ls.get('dirty') || {}, cfg = fixCfg(ls.get('cfg')), db = null, link = 'wait', busy = false, view = 'home';
 const saveLocal = () => { ls.set('days', days); ls.set('dirty', dirty); };
 const plain = x => JSON.parse(JSON.stringify(x));
